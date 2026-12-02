@@ -1,7 +1,7 @@
 name: release
 
 on:
-  # zizmor: ignore[dangerous-triggers] -- branchesで制限済み、信頼できない入力は使用していない
+  # zizmor: ignore[dangerous-triggers] -- ジョブのifでこのリポジトリ自身へのpushによる実行に限定している
   workflow_run:
     workflows: [check]
     types: [completed]
@@ -18,7 +18,14 @@ jobs:
     concurrency:
       group: release-${{ github.ref }}
       cancel-in-progress: false
-    if: github.event.workflow_run.conclusion == 'success'
+    # `branches`はトリガー元の実行のheadブランチの名前でしか絞れず、
+    # forkの`master`や`main`という名前のブランチから出されたPRの実行にも一致します。
+    # そのままではマージされていないforkのコミットにリリースタグを付けてしまうので、
+    # このリポジトリ自身へのpushによる実行だけを対象にします。
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.head_repository.full_name == github.repository
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
