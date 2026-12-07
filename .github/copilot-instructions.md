@@ -37,7 +37,7 @@ Claudeの応答完了時にStopフックで`nix fmt`が自動実行されます�
 nix-fast-buildコマンドで統合チェックを実行できます。
 
 ```console
-nix-fast-build --option eval-cache false --no-link --skip-cached --no-nom
+nix-fast-build
 ```
 
 # リポジトリ構成
