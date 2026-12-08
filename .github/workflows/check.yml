@@ -24,7 +24,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: ncaq/nix-composite-action@8f3026528cee752683083cb771d7bdfe5c80aa36 # v4.2.0
+      - uses: ncaq/nix-composite-action@a1ae154968e9b2bbbefa6f0aabaa00b264ffcf04 # v4.3.1
       - run: nix run '.#nix-fast-build' -- --skip-cached
   elisp-check:
     name: elisp-check
@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: ncaq/nix-composite-action@8f3026528cee752683083cb771d7bdfe5c80aa36 # v4.2.0
+      - uses: ncaq/nix-composite-action@a1ae154968e9b2bbbefa6f0aabaa00b264ffcf04 # v4.3.1
       - uses: purcell/setup-emacs@bdc64dc730ae1fcba200bfd52cb1b4cf6159cbe5 # v8.0
         with:
           version: snapshot # 最新のバージョンで実行してEmacs正式リリースより先にエラーを検出。
