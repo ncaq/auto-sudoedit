@@ -75,10 +75,8 @@ Sudo cannot help with these files, so converting to a tramp sudo path is pointle
             ((symbol-function 'auto-sudoedit-current-user) (lambda (_) "ncaq")))
     (let ((result (auto-sudoedit-path "/ssh:host:/etc/hosts")))
       (should (equal (car result) "root"))
-      ;; The result should use sudo method for the target path.
-      (should (string-match-p "sudo:" (cdr result)))
-      (should (string-match-p "root@" (cdr result)))
-      (should (string-match-p "/etc/hosts\\'" (cdr result))))))
+      ;; The result should use sudo method for the target path, via the original host.
+      (should (equal (cdr result) "/ssh:host|sudo:root@host:/etc/hosts")))))
 
 (ert-deftest auto-sudoedit-path/ssh-same-user ()
   "SSH tramp path owned by current user should not be converted."
@@ -89,29 +87,45 @@ Sudo cannot help with these files, so converting to a tramp sudo path is pointle
       (should (equal (cdr result) "/ssh:host:/home/ncaq/file")))))
 
 (ert-deftest auto-sudoedit-path-from-tramp-ssh-like/basic-ssh ()
-  "Basic SSH path should be converted to sudo."
-  (let ((result (auto-sudoedit-path-from-tramp-ssh-like "/ssh:example.com:/etc/hosts" "root")))
-    (should (string-match-p "sudo:" result))
-    (should (string-match-p "root@" result))
-    (should (string-match-p "example\\.com" result))
-    (should (string-match-p "/etc/hosts\\'" result))))
+  "Basic SSH path should be converted to sudo via the SSH hop."
+  (should
+   (equal
+    (auto-sudoedit-path-from-tramp-ssh-like "/ssh:example.com:/etc/hosts" "root")
+    "/ssh:example.com|sudo:root@example.com:/etc/hosts")))
 
 (ert-deftest auto-sudoedit-path-from-tramp-ssh-like/ssh-with-user ()
-  "SSH path with explicit user should be converted to sudo."
-  (let ((result (auto-sudoedit-path-from-tramp-ssh-like "/ssh:admin@example.com:/etc/hosts" "root")))
-    (should (string-match-p "sudo:" result))
-    (should (string-match-p "root@" result))
-    (should (string-match-p "example\\.com" result))
-    (should (string-match-p "/etc/hosts\\'" result))))
+  "SSH path with explicit user should keep the user in the hop."
+  (should
+   (equal
+    (auto-sudoedit-path-from-tramp-ssh-like "/ssh:admin@example.com:/etc/hosts" "root")
+    "/ssh:admin@example.com|sudo:root@example.com:/etc/hosts")))
 
 (ert-deftest auto-sudoedit-path-from-tramp-ssh-like/ssh-with-port ()
   "SSH path with port should be converted to sudo preserving the port."
-  (let ((result (auto-sudoedit-path-from-tramp-ssh-like "/ssh:example.com#2222:/etc/hosts" "root")))
-    (should (string-match-p "sudo:" result))
-    (should (string-match-p "root@" result))
-    (should (string-match-p "example\\.com" result))
-    (should (string-match-p "#2222" result))
-    (should (string-match-p "/etc/hosts\\'" result))))
+  (should
+   (equal
+    (auto-sudoedit-path-from-tramp-ssh-like "/ssh:example.com#2222:/etc/hosts" "root")
+    "/ssh:example.com#2222|sudo:root@example.com#2222:/etc/hosts")))
+
+(ert-deftest auto-sudoedit-path-from-tramp-ssh-like/ssh-with-domain ()
+  "The domain of the login user should be kept in the hop, and not given to the sudo user."
+  (should
+   (equal
+    (auto-sudoedit-path-from-tramp-ssh-like "/ssh:admin%corp@example.com:/etc/hosts" "root")
+    "/ssh:admin%corp@example.com|sudo:root@example.com:/etc/hosts")))
+
+(ert-deftest auto-sudoedit-path-from-tramp-ssh-like/ssh-with-ipv6-host ()
+  "The brackets of an IPv6 address should be kept in the hop."
+  (should
+   (equal
+    (auto-sudoedit-path-from-tramp-ssh-like "/ssh:[::1]:/etc/hosts" "root") "/ssh:[::1]|sudo:root@[::1]:/etc/hosts")))
+
+(ert-deftest auto-sudoedit-path-from-tramp-ssh-like/other-owner ()
+  "The sudo user should be the given user, who is not always root."
+  (should
+   (equal
+    (auto-sudoedit-path-from-tramp-ssh-like "/ssh:example.com:/var/lib/postgresql/data" "postgres")
+    "/ssh:example.com|sudo:postgres@example.com:/var/lib/postgresql/data")))
 
 (ert-deftest auto-sudoedit-path-from-tramp-ssh-like/already-sudo ()
   "Path with sudo method should be returned as-is."
@@ -120,20 +134,57 @@ Sudo cannot help with these files, so converting to a tramp sudo path is pointle
     (should (equal result sudo-path))))
 
 (ert-deftest auto-sudoedit-path-from-tramp-ssh-like/scp-method ()
-  "SCP method should also be converted to sudo."
-  (let ((result (auto-sudoedit-path-from-tramp-ssh-like "/scp:example.com:/etc/hosts" "root")))
-    (should (string-match-p "sudo:" result))
-    (should (string-match-p "root@" result))
-    (should (string-match-p "example\\.com" result))
-    (should (string-match-p "/etc/hosts\\'" result))))
+  "SCP method logs in with SSH, so the hop should use SSH."
+  (should
+   (equal
+    (auto-sudoedit-path-from-tramp-ssh-like "/scp:example.com:/etc/hosts" "root")
+    "/ssh:example.com|sudo:root@example.com:/etc/hosts")))
+
+(ert-deftest auto-sudoedit-path-from-tramp-ssh-like/rsync-method ()
+  "Rsync method logs in with SSH, so the hop should use SSH."
+  (should
+   (equal
+    (auto-sudoedit-path-from-tramp-ssh-like "/rsync:admin@example.com#2222:/etc/hosts" "root")
+    "/ssh:admin@example.com#2222|sudo:root@example.com#2222:/etc/hosts")))
+
+(ert-deftest auto-sudoedit-path-from-tramp-ssh-like/sftp-method ()
+  "SFTP method of GVFS can't be a hop, so the hop should use SSH."
+  (should
+   (equal
+    (auto-sudoedit-path-from-tramp-ssh-like "/sftp:example.com:/etc/hosts" "root")
+    "/ssh:example.com|sudo:root@example.com:/etc/hosts")))
+
+(ert-deftest auto-sudoedit-path-from-tramp-ssh-like/inline-method-kept ()
+  "A method that logs in without SSH should stay as the hop."
+  (should
+   (equal
+    (auto-sudoedit-path-from-tramp-ssh-like "/su:admin@localhost:/etc/hosts" "root")
+    "/su:admin@localhost|sudo:root@localhost:/etc/hosts")))
 
 (ert-deftest auto-sudoedit-path-from-tramp-ssh-like/multi-hop ()
-  "Multi-hop path should be converted to sudo with target host."
-  (let ((result (auto-sudoedit-path-from-tramp-ssh-like "/ssh:jump|ssh:target:/etc/hosts" "root")))
-    (should (string-match-p "sudo:" result))
-    (should (string-match-p "root@" result))
-    (should (string-match-p "target" result))
-    (should (string-match-p "/etc/hosts\\'" result))))
+  "Multi-hop path should keep all the hops in front of sudo."
+  (should
+   (equal
+    (auto-sudoedit-path-from-tramp-ssh-like "/ssh:jump|ssh:target:/etc/hosts" "root")
+    "/ssh:jump|ssh:target|sudo:root@target:/etc/hosts")))
+
+(ert-deftest auto-sudoedit-path-from-tramp-ssh-like/multi-hop-scp ()
+  "Only the last method is replaced, and the hops in front of it stay."
+  (should
+   (equal
+    (auto-sudoedit-path-from-tramp-ssh-like "/ssh:jump|scp:target:/etc/hosts" "root")
+    "/ssh:jump|ssh:target|sudo:root@target:/etc/hosts")))
+
+(ert-deftest auto-sudoedit-path-from-tramp-ssh-like/hop-kept-without-ad-hoc-proxies ()
+  "The hop should be kept in the name even when tramp is set to omit ad-hoc proxies.
+Since Emacs 29.2, `tramp-show-ad-hoc-proxies' is nil by default,
+and tramp remembers the omitted hops only during the session."
+  (defvar tramp-show-ad-hoc-proxies)
+  (let ((tramp-show-ad-hoc-proxies nil))
+    (should
+     (equal
+      (auto-sudoedit-path-from-tramp-ssh-like "/ssh:example.com:/etc/hosts" "root")
+      "/ssh:example.com|sudo:root@example.com:/etc/hosts"))))
 
 (ert-deftest auto-sudoedit-current-path/file-buffer ()
   "In a file buffer, should return variable `buffer-file-name'."
@@ -353,8 +404,7 @@ Sudo cannot help with these files, so converting to a tramp sudo path is pointle
                 ((symbol-function 'set-visited-file-name) (lambda (path &optional _) (setq buffer-file-name path)))
                 ((symbol-function 'revert-buffer) (lambda (&rest _) (setq revert-buffer-called t))))
         (auto-sudoedit)
-        (should (string-match-p "sudo:" buffer-file-name))
-        (should (string-match-p "/etc/hosts\\'" buffer-file-name))
+        (should (equal buffer-file-name "/ssh:host|sudo:root@host:/etc/hosts"))
         (should revert-buffer-called)))))
 
 (ert-deftest auto-sudoedit/dired-buffer-not-writable ()

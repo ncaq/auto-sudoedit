@@ -34,6 +34,16 @@ If you enable minor mode,
 When you open a file that requires root privileges,
 It will be reopened automatically.
 
+## Remote files
+
+A file opened via tramp (e.g. `/ssh:host:/etc/hosts`) is reopened with sudo on that host,
+as a multi-hop name such as `/ssh:host|sudo:root@host:/etc/hosts`.
+
+- The hops are always written in the name, so that recentf and bookmarks can open it in a later session.
+- The methods that copy files out-of-band over ssh (e.g. `scp`, `rsync`) and `sftp` become `ssh` in the hop,
+  because a hop only logs in to the host, and they log in with ssh.
+- The user, the domain and the port of the original name are kept in the hop.
+
 ## Recommend
 
 If you find the following message depressing
@@ -77,6 +87,18 @@ auto-sudoeditはマイナーモードが有効の時に動きます。
 マイナーモードを有効にしておけば、
 root権限が必要なファイルを開いたときに、
 自動で開き直されます。
+
+## リモートのファイル
+
+tramp経由で開いたファイル(例: `/ssh:host:/etc/hosts`)は、
+そのホストの上のsudoで開き直されます。
+`/ssh:host|sudo:root@host:/etc/hosts`のようなマルチホップの名前になります。
+
+- recentfやブックマークから後のセッションでも開けるように、ホップは常に名前に書かれます。
+- sshの上で帯域外にファイルをコピーするメソッド(`scp`や`rsync`など)と`sftp`は、
+  ホップでは`ssh`になります。
+  ホップはホストにログインするだけで、これらのメソッドはsshでログインするからです。
+- 元の名前のユーザとドメインとポートはホップに残ります。
 
 ## 推奨
 
