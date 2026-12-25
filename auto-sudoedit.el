@@ -19,9 +19,6 @@
 (require 'tramp)
 (require 'tramp-sh)
 
-;; This variable doesn't exist before Emacs 29.2.
-(defvar tramp-show-ad-hoc-proxies)
-
 (defcustom auto-sudoedit-ask nil
   "Ask for user confirmation when reopening?"
   :group 'auto-sudoedit
@@ -76,12 +73,12 @@ FILE-NAME is a dissected tramp file name.
 A hop only logs in to the host, and never copies a file.
 The methods that copy files out-of-band (e.g. scp, rsync) log in with ssh,
 so ssh replaces them.
-The sftp method of GVFS doesn't log in to a shell and can't be a hop,
-but it reaches the same host as ssh does, so ssh replaces it too."
+The sftp method of GVFS and the sshfs method don't log in to a shell and can't be a hop,
+but they reach the same host as ssh does, so ssh replaces them too."
   (let ((method (tramp-file-name-method file-name)))
     (if (or (and (tramp-get-method-parameter file-name 'tramp-copy-program)
                  (equal (tramp-get-method-parameter file-name 'tramp-login-program) "ssh"))
-            (equal method "sftp"))
+            (member method '("sftp" "sshfs")))
         "ssh"
       method)))
 
@@ -113,21 +110,22 @@ NEW-USER is the user for sudo."
     ;; 最終メソッドがsudoである場合それ以上の変換は無意味なので行わない。
     (if (equal method "sudo")
         curr-path
-      ;; By default, tramp omits the hops from the name it makes,
-      ;; and remembers them only during the session.
-      ;; Such a name can't be resolved in a later session (e.g. from recentf or a bookmark),
-      ;; so we keep the hops in the name.
-      (let ((tramp-show-ad-hoc-proxies t))
-        (tramp-make-tramp-file-name
-         (make-tramp-file-name
-          :method "sudo"
-          ;; The domain qualifies the user who logs in to the host, so it stays in the hop only.
-          ;; NEW-USER is a login name on the host itself.
-          :user new-user
-          :host (tramp-file-name-host file-name)
-          :port (tramp-file-name-port file-name)
-          :localname (tramp-file-name-localname file-name)
-          :hop (auto-sudoedit-hop file-name)))))))
+      ;; Since Emacs 29.2, tramp omits the hop from the name it makes
+      ;; unless `tramp-show-ad-hoc-proxies' is non-nil,
+      ;; and registers the hop in `tramp-default-proxies-alist' instead.
+      ;; We don't force the hop into the name here,
+      ;; because Emacs rebuilds the name with that option when it visits the file,
+      ;; so the hop wouldn't survive in the buffer anyway.
+      (tramp-make-tramp-file-name
+       (make-tramp-file-name
+        :method "sudo"
+        ;; The domain qualifies the user who logs in to the host, so it stays in the hop only.
+        ;; NEW-USER is a login name on the host itself.
+        :user new-user
+        :host (tramp-file-name-host file-name)
+        :port (tramp-file-name-port file-name)
+        :localname (tramp-file-name-localname file-name)
+        :hop (auto-sudoedit-hop file-name))))))
 
 (defun auto-sudoedit-current-path ()
   "Current path file or dir."
