@@ -15,6 +15,7 @@
 (require 'dired)
 (require 'f)
 (require 'recentf)
+(require 'subr-x)
 (require 'tramp)
 (require 'tramp-sh)
 
@@ -66,41 +67,65 @@ If the file modes cannot be determined, assume writable."
   (let ((modes (file-modes path)))
     (or (null modes) (not (zerop (logand modes #o200))))))
 
+(defun auto-sudoedit-hop-method (file-name)
+  "Return the method to reach the host of FILE-NAME as a hop of a multi-hop.
+FILE-NAME is a dissected tramp file name.
+A hop only logs in to the host, and never copies a file.
+The methods that copy files out-of-band (e.g. scp, rsync) log in with ssh,
+so ssh replaces them.
+The sftp method of GVFS and the sshfs method don't log in to a shell and can't be a hop,
+but they reach the same host as ssh does, so ssh replaces them too."
+  (let ((method (tramp-file-name-method file-name)))
+    (if (or (and (tramp-get-method-parameter file-name 'tramp-copy-program)
+                 (equal (tramp-get-method-parameter file-name 'tramp-login-program) "ssh"))
+            (member method '("sftp" "sshfs")))
+        "ssh"
+      method)))
+
+(defun auto-sudoedit-hop (file-name)
+  "Return the hop string that reaches the host of FILE-NAME.
+FILE-NAME is a dissected tramp file name.
+The hops FILE-NAME already has are kept in front of the new one."
+  (let ((name
+         ;; Let tramp format the user, the domain, the host and the port,
+         ;; because it knows the syntax of each of them (e.g. brackets of an IPv6 address).
+         (tramp-make-tramp-file-name
+          (make-tramp-file-name
+           :method (auto-sudoedit-hop-method file-name)
+           :user (tramp-file-name-user file-name)
+           :domain (tramp-file-name-domain file-name)
+           :host (tramp-file-name-host file-name)
+           :port (tramp-file-name-port file-name)
+           :localname ""))))
+    (concat
+     (or (tramp-file-name-hop file-name) "")
+     (string-remove-suffix tramp-postfix-host-format (string-remove-prefix tramp-prefix-format name))
+     tramp-postfix-hop-format)))
+
 (defun auto-sudoedit-path-from-tramp-ssh-like (curr-path new-user)
   "Argument CURR-PATH is tramp path(that use protocols such as ssh).
 NEW-USER is the user for sudo."
   (let* ((file-name (tramp-dissect-file-name curr-path))
-         (method (tramp-file-name-method file-name))
-         (user (tramp-file-name-user file-name))
-         (host (tramp-file-name-host file-name))
-         (port (tramp-file-name-port file-name))
-         (localname (tramp-file-name-localname file-name))
-         (hop (tramp-file-name-hop file-name))
-         (new-method "sudo")
-         (new-host host)
-         (new-port port)
-         (new-localname localname)
-         (new-hop
-          (format "%s%s:%s%s%s|"
-                  (or hop "") method
-                  (if user
-                      (concat user "@")
-                    "")
-                  host
-                  (if port
-                      (concat "#" port)
-                    ""))))
+         (method (tramp-file-name-method file-name)))
     ;; 最終メソッドがsudoである場合それ以上の変換は無意味なので行わない。
     (if (equal method "sudo")
         curr-path
+      ;; Since Emacs 29.2, tramp omits the hop from the name it makes
+      ;; unless `tramp-show-ad-hoc-proxies' is non-nil,
+      ;; and registers the hop in `tramp-default-proxies-alist' instead.
+      ;; We don't force the hop into the name here,
+      ;; because Emacs rebuilds the name with that option when it visits the file,
+      ;; so the hop wouldn't survive in the buffer anyway.
       (tramp-make-tramp-file-name
        (make-tramp-file-name
-        :method new-method
+        :method "sudo"
+        ;; The domain qualifies the user who logs in to the host, so it stays in the hop only.
+        ;; NEW-USER is a login name on the host itself.
         :user new-user
-        :host new-host
-        :port new-port
-        :localname new-localname
-        :hop new-hop)))))
+        :host (tramp-file-name-host file-name)
+        :port (tramp-file-name-port file-name)
+        :localname (tramp-file-name-localname file-name)
+        :hop (auto-sudoedit-hop file-name))))))
 
 (defun auto-sudoedit-current-path ()
   "Current path file or dir."
